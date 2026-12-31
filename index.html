@@ -1,0 +1,39 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SillonChain</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=Atkinson+Hyperlegible&display=swap" rel="stylesheet">
+<style>
+:root{--beet:#3a1e3c;--paper:#e9ede4;--gold:#e8a317;--leaf:#2f6b4f}
+body{margin:0;background:var(--paper);color:var(--beet);font:16px/1.5 'Atkinson Hyperlegible',sans-serif}
+header{background:var(--beet);color:var(--paper);padding:32px 6vw}h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;line-height:1.05;margin:0 0 12px}h1{font-size:clamp(2.4rem,8vw,5rem)}
+main{padding:24px 6vw}input,select{font:inherit;padding:9px;border:1px solid var(--beet);background:#fff;max-width:100%;margin:0 6px 8px 0}
+button{font:inherit;padding:9px 14px;border:0;background:var(--leaf);color:#fff;cursor:pointer;margin:0 6px 8px 0}header button{background:var(--gold);color:var(--beet)}
+#lots{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px;margin:20px 0 32px}
+.p{background:#fff;padding:26px 16px 16px;border-top:14px dashed var(--gold);box-shadow:6px 6px 0 var(--beet);overflow-wrap:anywhere}.l1{border-color:var(--leaf)}.l2{border-color:var(--beet)}
+details{border-top:1px solid;padding:12px 0}summary{cursor:pointer;font-weight:700}#msg{position:sticky;bottom:0;background:var(--gold);padding:10px 6vw}#msg:empty{display:none}
+</style>
+<header><h1>Les graines circulent,<br>leur histoire reste.</h1><p>Le registre coopératif des semences paysannes.</p>
+<input id="addr" placeholder="Adresse du contrat"><button onclick="connect()">Connecter le portefeuille</button></header>
+<main><h2>La grainothèque</h2><div id="lots">Connectez votre portefeuille pour voir les lots.</div>
+<details open><summary>Déclarer un lot</summary><input id="n" placeholder="Nom"><input id="v" placeholder="Variété"><input id="g" type="number" placeholder="Grammes"><input id="f" type="file"><input id="jwt" type="password" placeholder="Jeton Pinata (IPFS)"><button onclick="declare()">Déclarer le lot</button></details>
+<details><summary>Échanger ou donner</summary><input id="o" placeholder="Mon lot n°"><input id="w" placeholder="Lot voulu n°"><button onclick="tx('proposeSwap',val('o'),val('w'))">Proposer le troc</button><br><input id="s" placeholder="Troc n°"><button onclick="tx('acceptSwap',val('s'))">Accepter</button><button onclick="tx('cancelSwap',val('s'))">Annuler</button><br><input id="to" placeholder="Adresse du membre"><button onclick="tx('transferFrom',me,val('to'),val('o'))">Donner mon lot</button></details>
+<details><summary>Certifier (3 lots en 1)</summary><input id="ids" placeholder="ex. 1,2,3"><button onclick="tx('requestUpgrade',val('ids').split(','))">Demander la certification</button><br><input id="u" placeholder="Demande n° (labo)"><input id="cert" type="file"><button onclick="approve()">Valider la certification</button></details>
+<details><summary>Administration</summary><input id="m" placeholder="Adresse"><button onclick="tx('setMember',val('m'),true)">Ajouter un membre</button><button onclick="tx('setLab',val('m'),true)">Ajouter un labo</button></details></main>
+<div id="msg" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<script>
+const ABI=["function setMember(address,bool)","function setLab(address,bool)","function declareLot(string,string,uint32,string,string)","function proposeSwap(uint256,uint256)","function acceptSwap(uint256)","function cancelSwap(uint256)","function transferFrom(address,address,uint256)","function requestUpgrade(uint256[3])","function approveUpgrade(uint256,string,string)","function nextId() view returns(uint256)","function ownerOf(uint256) view returns(address)","function getLot(uint256) view returns(tuple(string name,string variety,uint32 grams,uint8 level,string docHash,string uri,uint64 createdAt,uint64 lastTransferAt,uint256[3] parents),address[])","event SwapProposed(uint256 id,uint256 offered,uint256 wanted)","event UpgradeRequested(uint256 id,address farmer)","error NotMember()","error NotLab()","error Cooldown(uint256)","error Locked(uint256)","error Limit()","error BadRequest()"];
+const WHY={NotMember:"Adresse non membre de la coopérative.",NotLab:"Réservé au laboratoire.",Cooldown:"Patientez : 5 minutes entre deux opérations.",Locked:"Lot en quarantaine (10 minutes).",Limit:"Limite de 4 lots atteinte.",BadRequest:"Demande invalide : vérifiez les numéros, le niveau et la variété."};
+let c,me;const $=i=>document.getElementById(i),val=i=>$(i).value.trim(),say=t=>$('msg').textContent=t;
+const esc=s=>String(s).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';');
+const fail=e=>say(WHY[e.revert?.name]||e.shortMessage||e.message);
+async function connect(){try{const p=new ethers.BrowserProvider(ethereum),s=await p.getSigner();me=s.address;c=new ethers.Contract(val('addr'),ABI,s);await load();say("Connecté : "+me)}catch(e){fail(e)}}
+async function load(){let h="";for(let i=1n,n=await c.nextId();i<n;i++){let o;try{o=await c.ownerOf(i)}catch{continue}
+const [l,past]=await c.getLot(i),left=Number(l.lastTransferAt)+600-Math.floor(Date.now()/1000);
+h+=`<article class="p l${l.level}"><h3>${esc(l.name)}</h3>Lot n° ${i}${o===me?" (le vôtre)":""}<br>${esc(l.variety)}, ${l.grams} g<br><b>${["Déclaré","Certifié","Patrimonial"][l.level]}</b><br>${past.length} ancien(s) propriétaire(s)<br>${l.level?"Issu des lots "+l.parents.join(", ")+"<br>":""}<a href="https://ipfs.io/ipfs/${encodeURIComponent(l.docHash)}" target="_blank" rel="noopener">Voir le document</a><br>${left>0?"Quarantaine : "+Math.ceil(left/60)+" min":"Disponible"}</article>`}
+$('lots').innerHTML=h||"Aucun lot. Déclarez le premier."}
+async function tx(fn,...a){try{say("Confirmez dans le portefeuille…");const r=await(await c[fn](...a)).wait();const ev=r.logs.map(l=>c.interface.parseLog(l)).find(x=>x&&/Swap|Upgrade/.test(x.name));await load();say("Opération enregistrée."+(ev?" Numéro : "+ev.args[0]:""))}catch(e){fail(e)}}
+async function pin(path,body,json){const r=await fetch("https://api.pinata.cloud/pinning/"+path,{method:"POST",headers:{Authorization:"Bearer "+val('jwt'),...(json&&{"Content-Type":"application/json"})},body});if(!r.ok)throw Error("Envoi IPFS refusé");return(await r.json()).IpfsHash}
+async function upload(id,meta){const file=$(id).files[0];if(!file)throw Error("Choisissez un fichier.");const fd=new FormData();fd.append("file",file);const hash=await pin("pinFileToIPFS",fd);const now=Math.floor(Date.now()/1000);
+const uri=await pin("pinJSONToIPFS",JSON.stringify({pinataContent:{...meta,hash,previousOwners:[],createdAt:now,lastTransferAt:now}}),true);return[hash,"ipfs://"+uri]}
+async function declare(){try{const [h,u]=await upload('f',{name:val('n'),type:val('v'),value:+val('g')});await tx('declareLot',val('n'),val('v'),val('g'),h,u)}catch(e){fail(e)}}
+async function approve(){try{const [h,u]=await upload('cert',{name:"Certification "+val('u'),type:"Certificat",value:val('u')});await tx('approveUpgrade',val('u'),h,u)}catch(e){fail(e)}}
+</script></html>
